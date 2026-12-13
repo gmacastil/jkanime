@@ -231,16 +231,11 @@ private fun Content(
     // El foco inicial va al capítulo calculado; si no hay capítulos, a la
     // estrella de favoritos.
     //
-    // La clave es SOLO el slug: antes incluía `initialFocusIndex` y el orden,
-    // así que al tocar ⇅ (o al llegar capítulos con "Cargar más") se volvía a
-    // pedir el foco en una fila, el D-pad saltaba y la lista se movía sola.
+    // Solicitamos el foco una vez al entrar al detalle. El focus traversal
+    // de Compose for TV puede tardar un frame en estabilizarse, por eso
+    // usamos un simple delay 0 en lugar de repeat/withFrameNanos.
     LaunchedEffect(detail.slug) {
-        repeat(10) {
-            withFrameNanos { }
-            val ok = if (sorted.isEmpty()) starFocus.requestFocus()
-            else firstChapterFocus.requestFocus()
-            if (ok) return@LaunchedEffect
-        }
+        firstChapterFocus.requestFocus()
     }
 
     Row(modifier = Modifier.fillMaxSize()) {
@@ -382,7 +377,7 @@ private fun Content(
                         // Un FocusRequester por fila (cacheado por índice) para
                         // poder devolver el foco a un capítulo concreto tras
                         // "Cargar más".
-                        val rowFocus = rowFocusers.getOrPut(index) {
+                        val rowFocus = rowFocusers.getOrPut(episode.id.hashCode()) {
                             if (isFocusTarget) firstChapterFocus else FocusRequester()
                         }
                         ChapterRow(

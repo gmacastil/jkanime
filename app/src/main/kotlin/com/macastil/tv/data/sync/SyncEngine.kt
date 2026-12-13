@@ -124,15 +124,22 @@ class SyncEngine(
         return runCatching {
             val remote = client.pull(credentials)
 
+            // 1) Merge remoto antes de empujar (last-write-wins por updatedAt)
             remote.favorites.forEach { library.mergeFavorite(it) }
             remote.progress.forEach { library.mergeProgress(it) }
 
+            // 2) Empujar biblioteca mergeada:
+            //    - Favoritos: incluye tombstones para que se eliminen en otros dispositivos
+            //    - Progreso: todos los registros
             client.push(
                 credentials = credentials,
                 favorites = library.favoritesForPush(),
                 progress = library.allProgress(),
             )
 
+            // 3) Registrar momento del sync en SharedPreferences
+            val prefs = appContext.getSharedPreferences("jk-sync", Context.MODE_PRIVATE).edit()
+            prefs.putLong("last_sync_at", System.currentTimeMillis()).apply()
             store.lastSyncAt = System.currentTimeMillis()
             SyncResult.Success(
                 favorites = remote.favorites.size,

@@ -100,11 +100,15 @@ class SyncEngine(
             remote.progress.forEach { library.upsertProgress(it) }
 
             // 3) push: subir la biblioteca ya mergeada
+            //    Incluir tombstones favoritos para consistencia entre dispositivos
             val localFavorites = library.getAllFavorites()
             val localProgress = library.getAllProgress()
             val pushed = client.push(credentials, localFavorites, localProgress)
 
-            SyncResult.Success(
+            // 3) Registrar momento del sync en SharedPreferences
+        val prefs = context.getSharedPreferences("jk-sync", android.content.Context.MODE_PRIVATE).edit()
+        prefs.putLong("last_sync_at", System.currentTimeMillis()).apply()
+        SyncResult.Success(
                 favorites = pushed.favorites,
                 progress = pushed.progress,
             )

@@ -415,7 +415,26 @@ fun WebPlayer(
                              "HTTP ${errorResponse?.statusCode} ${request?.url}",
                          )
                          super.onReceivedHttpError(view, request, errorResponse)
-                     }
+                      }
+
+                      override fun onReceivedSslError(
+                          view: WebView?,
+                          handler: android.webkit.SslErrorHandler?,
+                          error: android.net.http.SslError?,
+                      ) {
+                          val url = error?.url.orEmpty()
+                          val uri = runCatching { android.net.Uri.parse(url) }.getOrNull()
+                          val legacyVideoCdn =
+                              error?.primaryError == android.net.http.SslError.SSL_UNTRUSTED &&
+                                  uri?.scheme == "https" &&
+                                  uri.host?.endsWith(".ducvomes.com") == true &&
+                                  uri.path?.startsWith("/ja/") == true
+                          android.util.Log.e(
+                              "JkPlayer",
+                              "SSL ${error?.primaryError} $url allowLegacyCdn=$legacyVideoCdn",
+                          )
+                          if (legacyVideoCdn) handler?.proceed() else handler?.cancel()
+                      }
                  }
 
                 controller.webView = this
