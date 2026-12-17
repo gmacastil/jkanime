@@ -50,7 +50,8 @@ class PlayerViewModel(
                     onSuccess = { servers ->
                         val playable = servers.filter { it.kind != ServerKind.DOWNLOAD }
                         val pool = playable.ifEmpty { servers }
-                        val selected = pool.firstOrNull { it.name == "Desu" }
+                        val selected = pool.firstOrNull { it.name == "Streamwish" }
+                            ?: pool.firstOrNull { it.name == "Desu" }
                             ?: pool.firstOrNull { it.kind == ServerKind.JKPLAYER }
                             ?: pool.firstOrNull { it.kind == ServerKind.STREAM }
                             ?: pool.firstOrNull()
