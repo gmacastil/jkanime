@@ -74,6 +74,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumeTick++
+        // Al volver de background (o de otra app) se trae lo nuevo de la nube.
+        // Throttle de 60 s dentro del motor: el arranque ya sincronizó.
+        JkGraph.syncEngine.syncIfStaleInBackground(applicationContext)
     }
 
     /**

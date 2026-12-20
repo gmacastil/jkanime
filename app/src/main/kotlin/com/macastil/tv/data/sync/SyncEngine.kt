@@ -6,6 +6,9 @@ import com.macastil.tv.data.local.LibraryRepository
 import com.macastil.tv.data.local.ProfileManager
 import com.macastil.tv.model.normalizePairingCode
 import com.macastil.tv.model.normalizeRecoveryKey
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Motor de sincronización: pull → merge local → push.
@@ -35,6 +38,16 @@ class SyncEngine(
 ) {
 
     private val appContext = context.applicationContext
+
+    /**
+     * Serializa los syncs. Al arrancar coinciden el de `JkApp`, el de la puerta
+     * de perfiles, el de `MainActivity` y el de Home: sin esto dos pull+push se
+     * intercalan y uno empuja el estado viejo antes de ver lo que bajó el otro.
+     */
+    private val syncMutex = Mutex()
+
+    /** Marca (ms) del último sync automático reservado; base del throttle. */
+    private val lastAutoSyncAt = AtomicLong(0L)
 
     val isConfigured: Boolean get() = client.isConfigured
 
@@ -116,7 +129,9 @@ class SyncEngine(
         }
     }
 
-    suspend fun syncNow(): SyncResult {
+    suspend fun syncNow(): SyncResult = syncMutex.withLock { doSync() }
+
+    private suspend fun doSync(): SyncResult {
         val credentials = currentCredentials()
             ?: return SyncResult.NotPaired
         if (!client.isConfigured) return SyncResult.NotConfigured
@@ -137,31 +152,58 @@ class SyncEngine(
                 progress = library.allProgress(),
             )
 
-            // 3) Registrar momento del sync en SharedPreferences
-            val prefs = appContext.getSharedPreferences("jk-sync", Context.MODE_PRIVATE).edit()
-            prefs.putLong("last_sync_at", System.currentTimeMillis()).apply()
-            store.lastSyncAt = System.currentTimeMillis()
+            // 3) Registrar momento del sync (prefs para la UI + store del perfil)
+            val now = System.currentTimeMillis()
+            appContext.getSharedPreferences("jk-sync", Context.MODE_PRIVATE).edit()
+                .putLong("last_sync_at", now)
+                .apply()
+            store.lastSyncAt = now
             SyncResult.Success(
-                favorites = remote.favorites.size,
+                favorites = remote.favorites.count { it.deletedAt == null },
                 progress = remote.progress.size,
             )
         }.getOrElse { SyncResult.Failure(it.message ?: it::class.java.simpleName) }
     }
 
     /**
-     * Refresca los episodios emitidos de todos los favoritos del perfil
-     * activo. Solo se ejecuta si hay credenciales de sync configuradas.
-     * No bloquea la UI y se ignora cualquier error (fail-open).
+     * Reserva el próximo sync automático si el anterior ya venció. Se usa
+     * `compareAndSet` en bucle para que dos llamadas simultáneas no pasen
+     * ambas la comprobación.
+     */
+    fun tryReserveAutoSync(minIntervalMs: Long): Boolean {
+        val now = System.currentTimeMillis()
+        while (true) {
+            val last = lastAutoSyncAt.get()
+            if (last != 0L && now - last < minIntervalMs) return false
+            if (lastAutoSyncAt.compareAndSet(last, now)) return true
+        }
+    }
+
+    /**
+     * Refresca desde la nube sin empujar nada: favoritos (episodios emitidos)
+     * y progreso hecho en otros dispositivos. Solo se ejecuta si hay
+     * credenciales de sync configuradas. No bloquea la UI y se ignora
+     * cualquier error (fail-open).
      */
     suspend fun syncFavoritesIfConfigured() {
         val credentials = currentCredentials() ?: return
         if (!client.isConfigured) return
 
-        runCatching {
-            val remote = client.pull(credentials)
-            // Solo mergeamos favoritos para actualizar last_aired_episode/total/status
-            remote.favorites.forEach { library.mergeFavorite(it) }
-        }.onFailure { /* fail-open: si falla, la app sigue con datos locales */ }
+        syncMutex.withLock {
+            runCatching {
+                val remote = client.pull(credentials)
+                // Los contadores de emisión (last_aired/total/status) y el
+                // progreso de otros dispositivos se mergean sin tocar el
+                // updated_at del usuario (ver mergeFavorite).
+                remote.favorites.forEach { library.mergeFavorite(it) }
+                remote.progress.forEach { library.mergeProgress(it) }
+            }.onFailure { /* fail-open: si falla, la app sigue con datos locales */ }
+        }
+    }
+
+    companion object {
+        /** Ventana del throttle para los sync disparados por navegación. */
+        const val AUTO_SYNC_INTERVAL_MS = 60_000L
     }
 }
 

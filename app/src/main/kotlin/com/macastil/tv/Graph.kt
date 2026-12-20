@@ -29,7 +29,21 @@ object Graph {
 
     /** Dispara un pull/push en background; no bloquea ni se cancela al navegar. */
     fun syncInBackground(context: Context) {
-        appScope.launch { runCatching { sync(context).syncNow() } }
+        syncIfStaleInBackground(context, minIntervalMs = 0L)
+    }
+
+    /**
+     * Sync automático con throttle (60 s por defecto) y single-flight: entrar
+     * a Home o volver de background no encola un pull/push por cada pantalla,
+     * pero los cambios de otro dispositivo llegan sin reiniciar la app.
+     */
+    fun syncIfStaleInBackground(
+        context: Context,
+        minIntervalMs: Long = SyncEngine.AUTO_SYNC_INTERVAL_MS,
+    ) {
+        val engine = sync(context)
+        if (!engine.tryReserveAutoSync(minIntervalMs)) return
+        appScope.launch { runCatching { engine.syncNow() } }
     }
 
     @Volatile

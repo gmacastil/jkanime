@@ -237,12 +237,28 @@ class LibraryRepository(
     }
 
     /** Merge last-write-wins de un favorito remoto (respeta tombstones). */
+    /**
+     * Merge last-write-wins de un favorito remoto (respeta tombstones).
+     *
+     * Los contadores de emisión (`lastAiredEpisode`, `totalEpisodes`) son
+     * derivados del sitio y solo crecen: `updateFavoriteCounters` no toca
+     * `updatedAt` a propósito, así que un dispositivo que sincroniza después
+     * con una copia vieja los bajaría y el anime volvería a "Pendientes" sin
+     * motivo. Se conserva el mayor de los dos, igual que en la TV.
+     */
     suspend fun upsertFavorite(remote: FavoriteEntity) {
         val existing = _favorites.value.firstOrNull { it.slug == remote.slug }
-        if (existing == null || remote.updatedAt > existing.updatedAt) {
-            _favorites.value = _favorites.value.filterNot { it.slug == remote.slug } + remote
-            persistFavorites()
-        }
+        if (existing != null && existing.updatedAt > remote.updatedAt) return
+        val merged = remote.copy(
+            lastAiredEpisode = maxOf(remote.lastAiredEpisode ?: 0, existing?.lastAiredEpisode ?: 0)
+                .takeIf { it > 0 },
+            totalEpisodes = maxOf(remote.totalEpisodes ?: 0, existing?.totalEpisodes ?: 0)
+                .takeIf { it > 0 },
+            statusLabel = remote.statusLabel ?: existing?.statusLabel,
+            syncedAt = maxOf(remote.syncedAt, existing?.syncedAt ?: 0L),
+        )
+        _favorites.value = _favorites.value.filterNot { it.slug == remote.slug } + merged
+        persistFavorites()
     }
 
     /** Merge last-write-wins de un progreso remoto. */

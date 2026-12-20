@@ -197,6 +197,13 @@ fun HomeScreen(
         else -> sections?.get(section).isNullOrEmpty()
     }
 
+    // Al entrar (o volver) a Home se trae lo que hayan cambiado los otros
+    // dispositivos (favoritos y progreso). Throttle de 60 s + single-flight
+    // dentro del motor: navegar no dispara un pull/push por cada pantalla.
+    LaunchedEffect(Unit) {
+        Graph.syncIfStaleInBackground(context)
+    }
+
     // Con la lista de favoritos vacía no hay ninguna tarjeta que enfocar y el
     // D-pad se quedaba muerto. Se devuelve el foco al botón del menú.
     LaunchedEffect(showFavorites, favorites.isEmpty()) {

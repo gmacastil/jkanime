@@ -52,6 +52,7 @@ fun FavoritesScreen(
 ) {
     val favorites by JkGraph.library.favorites.collectAsStateWithLifecycle(initialValue = emptyList())
     val progress by JkGraph.library.progress.collectAsStateWithLifecycle(initialValue = emptyList())
+    val context = androidx.compose.ui.platform.LocalContext.current
     val visible = favorites
         .filter { it.deletedAt == null }
         .distinctBy { it.slug }
@@ -89,6 +90,9 @@ fun FavoritesScreen(
     // el rate limit del cliente (1 petición / 700 ms) refrescar los 60 favoritos
     // en cada entrada costaba casi un minuto de red para nada.
     LaunchedEffect(Unit) {
+        // Antes de refrescar contadores del sitio, traer lo que hayan hecho los
+        // otros dispositivos (throttle de 60 s dentro del motor).
+        JkGraph.syncEngine.syncIfStaleInBackground(context)
         val now = System.currentTimeMillis()
         JkGraph.library.getAllFavorites()
             .filter { it.deletedAt == null && now - it.syncedAt > STALE_AFTER_MS }

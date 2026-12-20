@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +87,13 @@ fun HomeScreen(
     val profileName by JkGraph.profile.name.collectAsStateWithLifecycle()
     val credentials by JkGraph.library.credentials.collectAsStateWithLifecycle(initialValue = null)
     val language = remember(showLanguage) { AppLocale.current(context) }
+
+    // Al entrar (o volver) a Home se trae lo que hayan cambiado los otros
+    // dispositivos. Throttle de 60 s + single-flight dentro del motor: navegar
+    // entre pantallas no dispara una sincronización cada vez.
+    LaunchedEffect(Unit) {
+        JkGraph.syncEngine.syncIfStaleInBackground(context)
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
